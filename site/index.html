@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>donedone manual</title>
+<meta name="description" content="A plugin for Claude Code that tells you when a session is safe to close and how far its ticket is.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23296ce4'/%3E%3Cpath d='M7 9h18M7 16h18M7 23h18' stroke='white' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--blue:#296ce4;--deep:#1c55c0;--orange:#ff7a45;--night:#02070f;
+--bg:light-dark(#fff,#02070f);--ink:light-dark(#0a1526,#f3f7fc);--soft:light-dark(#47566b,#a3b1c4);--rule:light-dark(#d5deeb,#1d2a3d);--link:light-dark(#1c55c0,#86b0ff);--well:light-dark(#edf3fd,#0c1728)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:Outfit,Inter,system-ui,sans-serif;line-height:1.1;text-wrap:balance}
+a{color:var(--link)}:focus-visible{outline:3px solid var(--orange);outline-offset:3px;border-radius:4px}
+.wide{max-width:1240px;margin:auto;padding-inline:max(16px,4vw)}
+
+.hero{background:var(--blue);color:#fff}
+.hero a{color:#fff}
+.top{display:flex;align-items:center;gap:8px 24px;padding-block:16px}
+.top .mark{margin-right:auto;display:flex;width:168px}.top svg{width:100%;height:auto}
+.top a:not(.mark){display:flex;align-items:center;min-height:44px;font-weight:500;text-underline-offset:4px}
+.stage{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:center;padding-block:clamp(20px,4vw,60px) clamp(36px,5vw,76px)}
+.word svg{display:block;width:100%;height:auto;overflow:visible}
+.word path,.word rect{fill:#fff;fill-opacity:.2;transition:fill-opacity .35s}
+.word .on{fill-opacity:1}
+.word p{margin:14px 0 0;font-size:18px;font-weight:500}
+.lead h1{margin:0 0 16px;font-size:clamp(34px,4.3vw,52px);font-weight:600;letter-spacing:-.01em}
+.lead>p{margin:0 0 24px;font-size:17px;max-width:52ch}
+.app{background:var(--night);color:#f3f7fc;border-radius:14px;padding:16px;box-shadow:0 14px 0 var(--deep)}
+.say{display:grid;align-items:end;margin:0 0 14px;color:#a3b1c4;font-size:15px;min-height:4.8em}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid #1d2a3d}
+.row .badge{width:20px;height:20px;flex:none}.row b{font-weight:600}.row .chip{color:#a3b1c4}
+.row button{margin-left:auto}
+.box{border:1px solid #33435a;border-radius:10px;padding:10px 14px;color:#8495ab;font-size:15px}
+.tag{margin:10px 0 0;font-size:13px;color:#8495ab}
+button{font:600 15px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border:0;border-radius:9px;cursor:pointer;background:var(--orange);color:var(--night)}
+button:hover{background:#ff925f}button:disabled{visibility:hidden}
+.spin{transform-origin:18px 18px}
+@media(prefers-reduced-motion:no-preference){.spin{animation:t 1.4s linear infinite}@keyframes t{to{transform:rotate(360deg)}}html{scroll-behavior:smooth}}
+@media(prefers-reduced-motion:reduce){.word path,.word rect{transition:none}}
+
+.book{display:grid;grid-template-columns:210px minmax(0,1fr);gap:clamp(32px,6vw,96px);padding-block:clamp(28px,4vw,56px)}
+.toc{position:sticky;top:20px;align-self:start;display:grid;max-height:calc(100vh - 40px);overflow-y:auto}
+.toc a{padding:7px 0;color:var(--soft);text-decoration:none;font-size:15px;line-height:1.35}.toc a:hover{color:var(--link);text-decoration:underline}
+main>:first-child{margin-top:0}
+main p,main ul,main ol{max-width:70ch}
+main h2{font-size:clamp(28px,3vw,38px);font-weight:600;margin:72px 0 16px;padding-top:22px;border-top:4px solid var(--blue)}
+main h3{font-size:21px;font-weight:600;margin:36px 0 8px}
+main p{margin:0 0 16px}main ul,main ol{padding-left:22px;margin:0 0 18px}main li{margin-bottom:7px}main li::marker{color:var(--link);font-weight:600}
+code{font:.9em/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+:is(p,li,td)>code{background:var(--well);padding:2px 5px;border-radius:4px}
+.code{position:relative;margin:0 0 20px;background:var(--well);border-radius:10px;max-width:820px}
+.code pre{margin:0;padding:18px;overflow-x:auto}.code:has(.copy) pre{padding-right:104px}.code code{overflow-wrap:normal}
+.copy{position:absolute;right:8px;top:8px;background:var(--blue);color:#fff}.copy:hover{background:var(--deep)}
+table{width:100%;border-collapse:collapse;margin:8px 0 26px;font-size:15px}
+th{text-align:left;color:var(--soft);font-weight:500;padding:8px 20px 8px 0}
+td{padding:12px 20px 12px 0;border-top:1px solid var(--rule);vertical-align:top}td:first-child{font-weight:600;width:30%}td:first-child code{white-space:nowrap}
+footer{background:var(--blue);color:#fff}footer .wide{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding-block:28px}footer a{color:#fff;display:flex;align-items:center;min-height:44px}footer span{margin-right:auto}
+
+@media(max-width:980px){.book{grid-template-columns:minmax(0,1fr);gap:28px;padding-top:0}
+.toc{top:0;z-index:2;display:flex;gap:22px;overflow-x:auto;background:var(--bg);border-bottom:1px solid var(--rule);margin-inline:calc(-1*max(16px,4vw));padding-inline:max(16px,4vw)}
+.toc a{flex:none;min-height:48px;display:flex;align-items:center}}
+@media(max-width:840px){.stage{grid-template-columns:minmax(0,1fr);gap:34px}.word{order:2}}
+@media(max-width:600px){.top .mark{width:128px}.row button{margin-left:0;width:100%}
+thead{display:none}tr{display:block;border-top:1px solid var(--rule);padding:12px 0}td,td:first-child{display:block;border:0;padding:2px 0;width:auto}td:first-child code{white-space:normal}td:nth-child(n+3)::before{content:attr(data-l) ": ";color:var(--soft)}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wide">
+  <nav class="top" aria-label="Site">
+    <a class="mark" href="#top" id="top" aria-label="donedone">
+      <svg viewBox="0 0 1986 222" fill="#fff" aria-hidden="true"><defs><g id="don"><path fill-rule="evenodd" d="M0 5H48C139 5 184 45 184 111S139 218 48 218H0ZM46 44V179C108 182 137 158 137 111S108 42 46 44Z"/><path fill-rule="evenodd" d="M392.500 2A119 109.500 0 1 0 392.600 2ZM392.500 40.500A72.500 71 0 1 1 392.400 40.500Z"/><path d="M612 5H656L767 149V5H812V218H767L657 76V218H612Z"/></g></defs>
+      <use href="#don"/><path d="M913 5h164v40H913zM913 92h164v40H913zM913 179h164v40H913z"/><use href="#don" transform="matrix(-1 0 0 1 1986 0)" opacity=".55"/></svg></a>
+    <a href="#install">Install</a><a href="#manual">Manual</a>
+  </nav>
+  <div class="stage">
+    <div class="word" id="word"></div>
+    <div class="lead">
+      <h1>Is this session done done?</h1>
+      <p>donedone puts one row above your prompt in Claude Code. It says when you can close the session, and how far its ticket is. Press the button to try it.</p>
+      <div class="app">
+        <p class="say" id="say" aria-live="polite"></p>
+        <div class="row"><svg class="badge" id="badge" viewBox="0 0 36 36" aria-hidden="true"></svg><b id="text"></b><span class="chip" id="chip"></span><button type="button" id="go"></button></div>
+        <div class="box" aria-hidden="true">Reply to Claude</div>
+        <p class="tag">A made-up session, with the row's real words.</p>
+      </div>
+    </div>
+  </div>
+</div></header>
+<div class="wide book">
+  <nav class="toc" aria-label="Manual"><a href="#install">Install</a><a href="#your-first-session">Your first session</a><a href="#the-row">The row</a><a href="#the-buttons">The buttons</a><a href="#ask-in-your-own-words">Ask in your own words</a><a href="#the-panel">The panel</a><a href="#tickets">Tickets</a><a href="#what-closed-sessions-left-for-you">What closed sessions left for you</a><a href="#clean-up">Clean up</a><a href="#commands">Commands</a><a href="#what-it-costs">What it costs</a><a href="#what-it-can-miss">What it can miss</a><a href="#when-something-looks-wrong">When something looks wrong</a></nav>
+  <main id="manual">
+<p>donedone is a plugin for Claude Code. It puts one row above your prompt that answers &quot;is this session done?&quot;, so you know when you can close it without losing work. It reads git, what is still running and your GitHub ticket. It does not go by what Claude remembers.</p>
+<p>There are two answers, side by side:</p>
+<ul><li><strong>The session</strong>: can I close this, or would something be lost?</li><li><strong>The ticket</strong>: how much of what we agreed on is proven?</li></ul>
+<p>They are separate on purpose. A session can be safe to close with its ticket half done, and the row says both.</p>
+<h2 id="install">Install</h2>
+<p>You need <a href="https://code.claude.com/docs">Claude Code</a> and git. For tickets and pull requests you also need the <a href="https://cli.github.com">GitHub command line tool</a>, signed in.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>claude plugin marketplace add albertovasquez/donedone
+claude plugin install donedone@donedone</code></pre></div>
+<p>Start a new session, or restart the ones you have open. To update later:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>claude plugin marketplace update donedone
+claude plugin update donedone@donedone</code></pre></div>
+<h2 id="your-first-session">Your first session</h2>
+<ol><li><strong>Start with a ticket.</strong> Write &quot;fix #123&quot;. donedone links the ticket, names the session after it in the desktop app and hands Claude its done list. No ticket? Work as you always do: everything about closing works without one.</li><li><strong>Let Claude work.</strong> The row says &quot;working&quot; during a turn. When the turn ends, the answer is there.</li><li><strong>Press the button.</strong> It is always the next step: Commit and push, then Merge, then Check ticket.</li><li><strong>Close when it says &quot;Safe to close&quot;.</strong> If you are in doubt, ask &quot;can we close this session?&quot;. Claude gets the same answer the row has.</li></ol>
+<h2 id="the-row">The row</h2>
+<table><thead><tr><th scope="col">It says</th><th scope="col">It means</th><th scope="col">What to do</th></tr></thead><tbody><tr><td data-l="It says">working</td><td data-l="It means">Claude is in a turn.</td><td data-l="What to do">Wait. The answer comes when the turn ends.</td></tr><tr><td data-l="It says">Safe to close</td><td data-l="It means">Nothing is running, uncommitted or left behind.</td><td data-l="What to do">Close it.</td></tr><tr><td data-l="It says">3 not committed, 2 not pushed, 1 not merged</td><td data-l="It means">Files this session changed have not got that far.</td><td data-l="What to do">Press the button.</td></tr><tr><td data-l="It says">1 stashed</td><td data-l="It means">Work was put aside with git stash, which no push takes along.</td><td data-l="What to do">Ask Claude to bring it back or drop it.</td></tr><tr><td data-l="It says">1 running, 1 timer</td><td data-l="It means">A background task, an agent or a timer is still at work.</td><td data-l="What to do">Wait, or ask Claude to stop it.</td></tr><tr><td data-l="It says">2 to clean up</td><td data-l="It means">This session still owns a server, a simulator or a worktree.</td><td data-l="What to do">Press Clean up.</td></tr><tr><td data-l="It says">Seems safe</td><td data-l="It means">A file changed that this session did not edit. It is probably another session's.</td><td data-l="What to do">Check for me, or I checked.</td></tr><tr><td data-l="It says">Not sure</td><td data-l="It means">Something could have been missed, such as a commit in a folder that is gone.</td><td data-l="What to do">Check for me, or I checked.</td></tr><tr><td data-l="It says">1 in a dropped commit, 1 in a deleted folder</td><td data-l="It means">Work was there, and no branch or commit donedone can find holds it now. It was undone, or lost.</td><td data-l="What to do">Check for me, before you close.</td></tr><tr><td data-l="It says">2 left as is</td><td data-l="It means">Files that were checked and need no saving. The session is still safe.</td><td data-l="What to do">Nothing.</td></tr></tbody></table>
+<p>Work pushed to an open pull request is safe to leave. The row then says &quot;Safe to close&quot; and &quot;PR #7 still open&quot;, and offers Merge.</p>
+<p>In the desktop app, rest the pointer on the row to see every step: committed, pushed, merged. Press the row to open the panel.</p>
+<h2 id="the-buttons">The buttons</h2>
+<p>The row shows one button at most: the next step. The work's own steps come first. The ticket's step comes once nothing of the work is open.</p>
+<table><thead><tr><th scope="col">Button</th><th scope="col">What happens</th></tr></thead><tbody><tr><td data-l="Button">Commit and push</td><td data-l="What happens">Claude commits and pushes the files this session changed, by your project's rules. In a repository with no remote it says Commit.</td></tr><tr><td data-l="Button">Push</td><td data-l="What happens">Claude pushes what is committed.</td></tr><tr><td data-l="Button">Merge</td><td data-l="What happens">Claude merges what is pushed.</td></tr><tr><td data-l="Button">Clean up</td><td data-l="What happens">donedone does this itself, with no model. See <a href="#clean-up">Clean up</a>.</td></tr><tr><td data-l="Button">Define done</td><td data-l="What happens">The ticket has no done list. Claude asks you what done means and writes the list.</td></tr><tr><td data-l="Button">Sharpen ticket</td><td data-l="What happens">The done list looks weak and nothing on it is ticked. Claude asks you what is missing and rewrites it.</td></tr><tr><td data-l="Button">Check ticket</td><td data-l="What happens">Claude looks for proof of each open item, ticks the proven ones and tells you what is left.</td></tr><tr><td data-l="Button">Close ticket</td><td data-l="What happens">Every item is ticked. Claude takes a last look and closes the ticket.</td></tr></tbody></table>
+<p>A button hands Claude the step as your own request, so it takes a turn. Clean up is the only one that does not.</p>
+<h3 id="when-it-is-not-sure">When it is not sure</h3>
+<ul><li><strong>Check for me</strong> has Claude find out where the change came from. If nothing needs saving, the row turns to &quot;Safe to close&quot;.</li><li><strong>I checked</strong> is for when you already know. It settles only what the panel showed you at that moment.</li></ul>
+<p>A later change to the same file is a new question, and the row asks again.</p>
+<h2 id="ask-in-your-own-words">Ask in your own words</h2>
+<p>Write &quot;can we close this session?&quot;, &quot;is this merged?&quot; or &quot;archive it&quot;. donedone recognises the question and puts its answer beside your message, so Claude does not have to guess. Questions about something else, such as &quot;can we close this ticket?&quot;, are left alone.</p>
+<p>Claude can settle what git cannot see, for example that an uncommitted file is only a test copy. It does so by ending with the line &quot;Safe to close this session: yes.&quot; That counts only for files donedone named to it, and only until they change. It never settles running work, a stash, a timer or something to clean up.</p>
+<h2 id="the-panel">The panel</h2>
+<p>Press the row to open it. From top to bottom:</p>
+<ul><li>The answer in full, with the reason.</li><li>How far the work has come: Committed, Pushed, Merged.</li><li>What Claude's last message left for you to do.</li><li>The ticket and its done list, with Sharpen, the ticket's next step, or Write a ticket when there is none.</li><li>Every file behind the answer, grouped by what it still needs.</li><li>What closed sessions left for you, each with a Done button.</li><li>Your other sessions on this machine, and whether each one can close. Refresh looks again.</li></ul>
+<p>If there is no room for a panel, type <code>/done</code> for the same in text.</p>
+<h2 id="tickets">Tickets</h2>
+<h3 id="link-one">Link one</h3>
+<p>Any of these does it, strongest first:</p>
+<ol><li>You type <code>/done ticket 123</code>, <code>/done ticket owner/repo#123</code> or the ticket's address.</li><li>Claude takes it with <code>gh issue edit 123 --add-assignee @me</code>.</li><li>Your message sets the work: &quot;fix #123&quot; or &quot;start working on #123&quot;.</li><li>The session's title names exactly one ticket.</li></ol>
+<p>A message that only mentions a ticket links nothing. The last two link only a ticket that is open. <code>/done ticket none</code> unlinks it and changes nothing on GitHub.</p>
+<h3 id="the-session-takes-its-name">The session takes its name</h3>
+<p>In the desktop app the session becomes &quot;#123 its title&quot;. donedone replaces only a title that the app or an agent gave. A name you typed stays.</p>
+<h3 id="the-done-list">The done list</h3>
+<p>donedone reads the entries under a heading such as &quot;Acceptance&quot;, &quot;Definition of done&quot; or &quot;Done when&quot;. Without one it reads every checkbox in the ticket. An epic counts its closed sub-tickets. An &quot;Owner steps:&quot; line is shown as your steps.</p>
+<div class="code"><pre tabindex="0"><code>## Acceptance
+- [ ] The total on the invoice matches the cart, in `invoice.test.ts`
+- [ ] The page loads in under 1 second on a phone
+- [ ] It is live on the shop
+
+Owner steps: approve the new wording</code></pre></div>
+<p>A good item is one thing someone else can check and find false. &quot;It works well&quot; is not one.</p>
+<h3 id="a-tick-comes-with-proof">A tick comes with proof</h3>
+<p>When an item is proven, Claude ticks it on GitHub and writes one line of proof under it: a commit, a test that ran, a number.</p>
+<div class="code"><pre tabindex="0"><code>- [x] The total on the invoice matches the cart, in `invoice.test.ts`
+  - Proof: invoice.test.ts passes, 14 of 14, in commit 3f2a91c</code></pre></div>
+<p>donedone reads the ticket again before each tick. If the item changed or is ticked already, it refuses.</p>
+<h3 id="is-the-list-any-good">Is the list any good?</h3>
+<p>A list that proves nothing cannot tell you when you are done, so each new list is judged once, by Haiku.</p>
+<ul><li><strong>No list:</strong> Claude settles one with you before it builds.</li><li><strong>A weak list:</strong> Claude tells you what is weak in one line and offers <code>/done ticket sharpen</code>. You hear this at most twice for a ticket.</li><li><strong>A good list:</strong> you hear nothing.</li></ul>
+<p>The questions come with a recommended answer each. Claude looks up facts instead of asking you, and shows you the list before it writes it to the ticket. If you have the <a href="https://github.com/mattpocock/skills"><code>grilling</code> skill</a>, it uses that. Otherwise it uses donedone's own short version.</p>
+<h3 id="write-a-new-one">Write a new one</h3>
+<p><code>/done ticket new</code>, or Write a ticket in the panel, has Claude write a ticket for the work of this session. It first looks for an open ticket that already covers it.</p>
+<h2 id="what-closed-sessions-left-for-you">What closed sessions left for you</h2>
+<p>When Claude ends with a line such as &quot;Left for you: approve the wording&quot;, that line outlives the session. Once the session is closed, a safe row in another session says &quot;1 left for you by closed sessions&quot;, counting the last 2 days. The panel lists the newest 10 of the last 30 days. Press Done to clear one.</p>
+<p>This is not a to-do list. Nothing else goes in.</p>
+<h2 id="clean-up">Clean up</h2>
+<p>Clean up stops the servers and simulators this session started and removes the worktrees it made. It keeps a worktree, and says why, unless all of these are true:</p>
+<ul><li>everything in it is merged</li><li>nothing runs in it</li><li>git ignores no file there that a build would not bring back</li></ul>
+<p>It never forces anything and never deletes a branch. Today it knows only the tools of the pkrr-game project.</p>
+<h2 id="commands">Commands</h2>
+<table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td data-l="Command"><code>/done</code></td><td data-l="What it does">The answer in full, with the files and the ticket.</td></tr><tr><td data-l="Command"><code>/done ticket</code></td><td data-l="What it does">The ticket and its done list.</td></tr><tr><td data-l="Command"><code>/done ticket 123</code></td><td data-l="What it does">Links a ticket.</td></tr><tr><td data-l="Command"><code>/done ticket new</code></td><td data-l="What it does">Has Claude write a ticket for this session's work.</td></tr><tr><td data-l="Command"><code>/done ticket sharpen</code></td><td data-l="What it does">Has Claude rework the done list with you.</td></tr><tr><td data-l="Command"><code>/done ticket none</code></td><td data-l="What it does">Stops following the ticket.</td></tr><tr><td data-l="Command"><code>/done clean</code></td><td data-l="What it does">Cleans up what this session left.</td></tr><tr><td data-l="Command"><code>/done all</code></td><td data-l="What it does">The answer for every session on this machine, and what closed ones left for you.</td></tr><tr><td data-l="Command"><code>/done log</code></td><td data-l="What it does">Every &quot;Safe to close&quot; it gave, with the files behind it and whether it rests on git, on Claude's word or on yours.</td></tr></tbody></table>
+<h2 id="what-it-costs">What it costs</h2>
+<p>The row uses no tokens. These do:</p>
+<table><thead><tr><th scope="col">When</th><th scope="col">About</th></tr></thead><tbody><tr><td data-l="When">Something new holds the session open</td><td data-l="About">150 tokens beside your next message</td></tr><tr><td data-l="When">You ask whether you can close</td><td data-l="About">250 tokens, more with many files</td></tr><tr><td data-l="When">A ticket is linked, or its list changes</td><td data-l="About">250 to 800 tokens</td></tr><tr><td data-l="When">A new done list is judged</td><td data-l="About">One Haiku call: 2,600 tokens in, 200 out</td></tr><tr><td data-l="When">You press a button, except Clean up</td><td data-l="About">The turn Claude takes</td></tr></tbody></table>
+<p>donedone uses the least costly thing that can do the job:</p>
+<table><thead><tr><th scope="col">Work</th><th scope="col">Model</th></tr></thead><tbody><tr><td data-l="Work">Find the ticket, name the session, read, count and tick the list</td><td data-l="Model">None. It is plain code</td></tr><tr><td data-l="Work">Judge the list, draft better items, prepare the questions</td><td data-l="Model">Haiku. If it does not answer, the check is skipped and no other model is asked</td></tr><tr><td data-l="Work">Read a lot of code to check or write a list</td><td data-l="Model">One Sonnet agent, which Claude is told to use</td></tr><tr><td data-l="Work">Ask you the questions, and build</td><td data-l="Model">The model your session is on</td></tr></tbody></table>
+<h2 id="what-it-can-miss">What it can miss</h2>
+<ul><li>A file changed by a shell command shows as changed by something else, or through the commit that takes it.</li><li>A commit is seen only when the command names it, not when a script makes it.</li><li>Timers show in the terminal but not in the desktop app.</li><li>A tick is Claude's word plus its proof line. donedone does not check the proof.</li><li>An edit someone else makes to the ticket in the second it takes to tick an item is lost. GitHub has no way to refuse that.</li><li>A done list written as a paragraph is not read.</li><li>The judge is a small model and can be wrong. On 40 real tickets it called 3 good lists weak, and it caught all 6 lists that were spoiled on purpose.</li><li>It cannot see whether a server change was published. The row asks &quot;server publish?&quot; instead.</li><li>Updates to phones and Clean up are written for the pkrr-game project.</li></ul>
+<h2 id="when-something-looks-wrong">When something looks wrong</h2>
+<table><thead><tr><th scope="col">You see</th><th scope="col">Why, and what to do</th></tr></thead><tbody><tr><td data-l="You see">No row at all</td><td data-l="Why, and what to do">The session began before the plugin was installed. Restart it.</td></tr><tr><td data-l="You see">earlier work not tracked</td><td data-l="Why, and what to do">donedone was turned on in the middle of this session. Press Check for me.</td></tr><tr><td data-l="You see">could not read git</td><td data-l="Why, and what to do">git did not answer in this folder. Type <code>/done</code> to try again.</td></tr><tr><td data-l="You see">&quot;fix #123&quot; links nothing</td><td data-l="Why, and what to do">It is closed, it is a pull request, or the GitHub tool is not signed in. Run <code>gh auth status</code>.</td></tr><tr><td data-l="You see">The session keeps its old name</td><td data-l="Why, and what to do">You typed that name, or you are not in the desktop app.</td></tr><tr><td data-l="You see">The ticket is behind</td><td data-l="Why, and what to do">It is read again after a turn, at most every five minutes. Type <code>/done ticket</code> to read it now.</td></tr></tbody></table>
+  </main>
+</div>
+<footer><div class="wide"><span>donedone runs in Claude Code. It is not made or endorsed by Anthropic.</span><a href="https://github.com/albertovasquez/donedone">GitHub</a><a href="#top">Back to the top</a></div></footer>
+<script>
+{
+const $ = id => document.getElementById(id)
+const D = ['M0 5H48C139 5 184 45 184 111S139 218 48 218H0ZM46 44V179C108 182 137 158 137 111S108 42 46 44Z', 'M392.5 2A119 109.5 0 1 0 392.6 2ZM392.5 40.5A72.5 71 0 1 1 392.4 40.5Z', 'M612 5H656L767 149V5H812V218H767L657 76V218H612Z']
+// The E is a list of three: pushed, merged, and the ticket proven. The letters light when the ticket is closed too.
+$('word').innerHTML = `<svg viewBox="0 0 1077 222" aria-hidden="true">${D.map(d => `<path fill-rule="evenodd" d="${d}"/>`).join('')}${[179, 92, 5].map(y => `<rect x="913" y="${y}" width="164" height="40"/>`).join('')}</svg><p id="far"></p>`
+const MARK = {
+  safe: '<circle cx="18" cy="18" r="18" fill="#2ea043"/><path d="M11 18.5l5 5 9.5-10.5" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  open: '<circle cx="18" cy="18" r="18" fill="#d9912b"/><path d="M18 9.5v10M18 26v.1" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>',
+  none: '<circle cx="18" cy="18" r="14" fill="none" stroke="#8b8b8b" stroke-opacity=".3" stroke-width="4"/><path class="spin" d="M18 4a14 14 0 0 1 14 14" fill="none" stroke="#8b8b8b" stroke-width="4" stroke-linecap="round"/>',
+}
+const STEPS = [
+  { kind: 'open', text: '3 not committed', chip: '#123 1 of 3 done', go: 'Commit and push', far: 'Not committed yet', say: 'Claude: The invoice total is fixed. I changed three files.' },
+  { kind: 'open', text: '3 not merged', chip: '#123 1 of 3 done', go: 'Merge', far: 'Pushed', say: 'Claude: Committed and pushed all three files to a branch.' },
+  { kind: 'safe', text: 'Safe to close', chip: '#123 1 of 3 done', go: 'Check ticket', far: 'Pushed and merged', say: 'Claude: Merged. Nothing is running and nothing is left behind.' },
+  { kind: 'safe', text: 'Safe to close', chip: '#123 all done, still open', go: 'Close ticket', far: 'Merged, and the ticket is proven', say: 'Claude: The invoice test passes and the page loads in 0.8 seconds. I ticked both items, each with its proof.' },
+  { kind: 'safe', text: 'Safe to close', chip: '#123 closed', go: 'Start again', far: 'Done, and the ticket is closed', say: 'Claude: Ticket #123 is closed. The session is done, and so is the work.' },
+]
+let at = 0
+const row = (kind, text, chip, go) => { $('badge').innerHTML = MARK[kind]; $('text').textContent = text; $('chip').textContent = chip; $('go').disabled = go === null; if (go !== null) $('go').textContent = go }
+const draw = () => {
+  const s = STEPS[at]
+  row(s.kind, s.text, s.chip, s.go)
+  $('say').textContent = s.say
+  $('far').textContent = s.far
+  $('word').querySelectorAll('path').forEach(p => p.classList.toggle('on', at === STEPS.length - 1))
+  $('word').querySelectorAll('rect').forEach((r, n) => r.classList.toggle('on', n < at))
+}
+$('go').addEventListener('click', () => {
+  const next = (at + 1) % STEPS.length
+  if (next === 0) { at = 0; draw(); return }
+  row('none', 'working', STEPS[at].chip, null)
+  setTimeout(() => { at = next; draw(); $('go').focus({ preventScroll: true }) }, 900)
+})
+draw()
+document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.parentElement.querySelector('code').textContent); b.textContent = 'Copied' } catch { b.textContent = 'Select it' }
+  setTimeout(() => { b.textContent = 'Copy' }, 1600)
+}))
+}
+</script>
+</body>
+</html>

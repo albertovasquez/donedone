@@ -1,0 +1,14 @@
+{
+  "name": "donedone",
+  "description": "donedone: is this session done, and is it safe to close?",
+  "owner": {
+    "name": "Alberto Vasquez"
+  },
+  "plugins": [
+    {
+      "name": "donedone",
+      "source": "./plugin",
+      "description": "Is this session done, and is it safe to close?"
+    }
+  ]
+}

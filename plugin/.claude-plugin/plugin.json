@@ -1,0 +1,9 @@
+{
+  "name": "donedone",
+  "version": "0.25.0",
+  "author": {
+    "name": "Alberto Vasquez"
+  },
+  "description": "Is this session done? Shows what is not committed, pushed, shipped or finished, when it is safe to close, and how far its ticket is.",
+  "types": "./types/index.d.ts"
+}
