@@ -107,6 +107,8 @@ declare module 'claude-code' {
       running: Running
       shells: Shell[]
       timers: number
+      /** Whether a timer that dies with the session was made here. */
+      isTimed: boolean
       /** Whether anything was asked in this session yet; the row waits for it. */
       isBegun: boolean
       /** What could not be read, so there is no verdict; else none only while a turn works. */

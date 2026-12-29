@@ -21,6 +21,8 @@ const verdict = atom({ plugin: 'donedone', key: 'verdict' } as const, null)
 const running = atom({ plugin: 'donedone', key: 'running' } as const, { tasks: [], timers: 0, leftovers: [] })
 const shells = atom({ plugin: 'donedone', key: 'shells' } as const, [])
 const timers = atom({ plugin: 'donedone', key: 'timers' } as const, 0)
+/** Whether a timer that dies with the session was made here. */
+const isTimed = atom({ plugin: 'donedone', key: 'isTimed' } as const, false)
 const unread = atom({ plugin: 'donedone', key: 'unread' } as const, 0)
 const traces = atom({ plugin: 'donedone', key: 'traces' } as const, [])
 
@@ -170,14 +172,20 @@ async function clean($: EngineInterface): Promise<string> {
  * A durable one is on disk and outlives the session, so it holds nothing open. */
 async function timersLeft($: EngineInterface): Promise<number> {
   const told = await read($, timers)
-  // No such tool, no timers of it. One that would ask or is refused is left alone: the row never opens a dialog.
-  if (!(await $.tool.list()).some(t => t.name === 'CronList')) return told
-  if ((await $.tool.check({ tool: 'CronList', input: {} })).decision !== 'allow') return told
+  const listed = await listTimers($).catch(() => undefined)
+  // The Stop event also counts a /loop's next wake-up.
+  if (listed !== undefined) return Math.max(told, listed)
+  // Not read counts as none only while no timer was seen to be made here.
+  if (told === 0 && (await read($, isTimed))) throw new ListFailed('could not list timers')
+  return told
+}
+
+/** Undefined when it cannot be read, or when reading would open a permission dialog. */
+async function listTimers($: EngineInterface): Promise<number | undefined> {
+  if ((await $.tool.check({ tool: 'CronList', input: {} })).decision !== 'allow') return undefined
   const ran = await $.tool.call({ tool: 'CronList' })
   const jobs = ran.deny !== undefined || ran.isError ? undefined : (ran.result as { jobs?: { durable?: boolean }[] } | undefined)?.jobs
-  if (jobs === undefined) throw new ListFailed('could not list timers')
-  // The Stop event also counts a /loop's next wake-up.
-  return Math.max(told, jobs.filter(j => j.durable !== true).length)
+  return jobs?.filter(j => j.durable !== true).length
 }
 
 /** Asked of the machine: the desktop app keeps the Stop event, which would list the tasks, from a person's plugin. */
@@ -868,6 +876,7 @@ export const register: Register = on => {
     const ran = await next(e)
     if (isChange) await forget($)
     if (ran.deny !== undefined) return ran
+    if (e.tool === 'CronCreate' && !ran.isError && e.durable !== true) await update($, isTimed, () => true)
     if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'NotebookEdit') {
       if (ran.isError) return ran
       const path = e.tool === 'NotebookEdit' ? e.notebook_path : e.file_path

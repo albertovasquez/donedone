@@ -29,11 +29,11 @@ function engine(on: any, turns = 0, stored: Record<string, unknown> = {}) {
   on('classic.Stop', () => ({}))
   on('ui.toast', (_: unknown, e: any) => { git.toasts.push(e.text); return { value: undefined } })
   on('agent.list', () => ({ value: [] }))
-  on('tool.list', () => ({ value: [{ name: 'Bash' }, ...(git.crons === null ? [] : [{ name: 'CronList' }])] }))
-  on('tool.check', () => ({ decision: git.cronAsk }))
+  // One made for a real call would open the dialog; one only asked about has no id.
+  on('tool.check', (_: unknown, e: any) => { if (e.tool === 'CronList' && e.tool_use_id !== undefined) git.asks += 1; return { decision: git.cronAsk } })
   on('tool.call', (_: unknown, e: any) => {
     if (e.tool !== 'CronList') return { result: git.bash, isError: git.isFailed }
-    git.asks += 1
+    if (git.crons === null) throw new Error('no tool has that name')
     return { result: { jobs: git.crons }, isError: git.isFailed }
   })
   on('process.run', async (_: unknown, e: any) => {
@@ -214,23 +214,24 @@ test('a timer kept on disk outlives the session, so it does not hold it', async 
   expect(await done($)).toBe('Safe to close')
 })
 
-test('timers that could not be listed are never called safe', async ($, on) => {
+test('timers made here that cannot be listed are never called safe, and nobody is asked for permission', async ($, on) => {
   const { git } = engine(on)
   await start($)
-  git.isFailed = true
+  for (const set of [() => { git.isFailed = true }, () => { git.isFailed = false; git.cronAsk = 'ask' }, () => { git.cronAsk = 'allow'; git.crons = null }]) {
+    set()
+    expect(await done($)).toBe('Safe to close')
+  }
+  await $.tool.call({ tool: 'CronCreate', cron: '7 14 * * *', prompt: 'x', durable: true })
+  expect(await done($)).toBe('Safe to close')
+  await $.tool.call({ tool: 'CronCreate', cron: '7 14 * * *', prompt: 'x' })
   expect(await done($)).toMatch(/^Could not see what this session left running/)
-})
-
-test('listing timers never asks the person for permission', async ($, on) => {
-  const { git } = engine(on)
-  await start($)
+  git.crons = [{ id: '1' }]
   git.asks = 0
   git.cronAsk = 'ask'
-  git.crons = [{ id: '1' }]
-  expect(await done($)).toBe('Safe to close')
-  git.crons = null
-  expect(await done($)).toBe('Safe to close')
+  expect(await done($)).toMatch(/^Could not see what this session left running/)
   expect(git.asks).toBe(0)
+  git.cronAsk = 'allow'
+  expect(await done($)).toMatch(/^Don't close yet: 1 timer\b/)
 })
 
 test('when git stops answering, an old "safe" does not stand', async ($, on) => {
