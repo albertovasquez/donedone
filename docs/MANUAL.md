@@ -209,7 +209,7 @@ donedone uses the least costly thing that can do the job:
 
 - A file changed by a shell command shows as changed by something else, or through the commit that takes it.
 - A commit is seen only when the command names it, not when a script makes it.
-- Timers show in the terminal but not in the desktop app.
+- A timer made to outlive the session is not counted, since closing does not cancel it. In the desktop app, the next wake-up of a `/loop` may not be counted either.
 - A tick is Claude's word plus its proof line. donedone does not check the proof.
 - An edit someone else makes to the ticket in the second it takes to tick an item is lost. GitHub has no way to refuse that.
 - A done list written as a paragraph is not read.

@@ -13,7 +13,7 @@ let asked = 0
 
 /** A repository at /repo with a remote, whose answers the test sets. Real git is in test/ship.test.mjs. */
 function engine(on: any, turns = 0, stored: Record<string, unknown> = {}) {
-  const git = { hash: 'h1', dirty: '', isBroken: false, gone: '', log: '', isHeld: true, remote: 'git@x:r.git', owns: [] as string[], listCode: 0, listFails: Infinity, cwds: ['/'], ran: [] as string[], sessions: [] as object[], id: 'me', toasts: [] as string[], kept: {} as Record<string, any>, bash: {} as object, wait: undefined as Promise<void> | undefined, transcript: '', found: '', isCut: false, isStuck: false, issues: null as Record<number, any> | null, isOffline: false, isFailed: false }
+  const git = { hash: 'h1', dirty: '', isBroken: false, gone: '', log: '', isHeld: true, remote: 'git@x:r.git', owns: [] as string[], listCode: 0, listFails: Infinity, cwds: ['/'], ran: [] as string[], sessions: [] as object[], id: 'me', toasts: [] as string[], kept: {} as Record<string, any>, bash: {} as object, wait: undefined as Promise<void> | undefined, transcript: '', found: '', isCut: false, isStuck: false, issues: null as Record<number, any> | null, isOffline: false, isFailed: false, crons: [] as object[] | null, cronAsk: 'allow', asks: 0 }
   mock.store(((name: string, hook: any) => on(name, name !== 'store.set' ? hook : (_: unknown, e: any, next: any) => { git.kept[e.key] = e.value; return hook(_, e, next) })) as any, stored)
   mock.env(on, { HOME: '/home' })
   const clock = mock.clock(on, { now: 1_700_000_000_000 })
@@ -29,7 +29,13 @@ function engine(on: any, turns = 0, stored: Record<string, unknown> = {}) {
   on('classic.Stop', () => ({}))
   on('ui.toast', (_: unknown, e: any) => { git.toasts.push(e.text); return { value: undefined } })
   on('agent.list', () => ({ value: [] }))
-  on('tool.call', () => ({ result: git.bash, isError: git.isFailed }))
+  on('tool.list', () => ({ value: [{ name: 'Bash' }, ...(git.crons === null ? [] : [{ name: 'CronList' }])] }))
+  on('tool.check', () => ({ decision: git.cronAsk }))
+  on('tool.call', (_: unknown, e: any) => {
+    if (e.tool !== 'CronList') return { result: git.bash, isError: git.isFailed }
+    git.asks += 1
+    return { result: { jobs: git.crons }, isError: git.isFailed }
+  })
   on('process.run', async (_: unknown, e: any) => {
     await git.wait
     const a = e.argv.slice(3).join(' ')
@@ -186,6 +192,45 @@ test('timers keep it open where the app tells of them', async ($, on) => {
   await start($)
   await $.classic.Stop({ stop_hook_active: false, session_crons: [{ id: '1' }] } as any)
   expect(await done($)).toMatch(/^Don't close yet: 1 timer/)
+})
+
+test('timers keep it open where the app does not tell of them, until they are gone', async ($, on) => {
+  const { git } = engine(on)
+  await start($)
+  git.crons = [{ id: '1', durable: false }, { id: '2' }]
+  expect(await done($)).toMatch(/^Don't close yet: 2 timers/)
+  await $.turn.complete({ answer: 'Scheduled.' } as any)
+  expect(await shows($, /^Don't close yet: 2 timers$/)).toBe(true)
+  git.crons = [{ id: '2' }]
+  expect(await done($)).toMatch(/^Don't close yet: 1 timer\b/)
+  git.crons = []
+  expect(await done($)).toBe('Safe to close')
+})
+
+test('a timer kept on disk outlives the session, so it does not hold it', async ($, on) => {
+  const { git } = engine(on)
+  await start($)
+  git.crons = [{ id: '1', durable: true }]
+  expect(await done($)).toBe('Safe to close')
+})
+
+test('timers that could not be listed are never called safe', async ($, on) => {
+  const { git } = engine(on)
+  await start($)
+  git.isFailed = true
+  expect(await done($)).toMatch(/^Could not see what this session left running/)
+})
+
+test('listing timers never asks the person for permission', async ($, on) => {
+  const { git } = engine(on)
+  await start($)
+  git.asks = 0
+  git.cronAsk = 'ask'
+  git.crons = [{ id: '1' }]
+  expect(await done($)).toBe('Safe to close')
+  git.crons = null
+  expect(await done($)).toBe('Safe to close')
+  expect(git.asks).toBe(0)
 })
 
 test('when git stops answering, an old "safe" does not stand', async ($, on) => {

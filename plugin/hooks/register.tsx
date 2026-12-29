@@ -166,6 +166,20 @@ async function clean($: EngineInterface): Promise<string> {
   return spaced([...part('Cleaned up:', gone), ...part('Kept:', kept)].join('\n'))
 }
 
+/** How many timers die with this session. Asked of Claude Code: in the desktop app the Stop event, which would list them, does not reach a person's plugin.
+ * A durable one is on disk and outlives the session, so it holds nothing open. */
+async function timersLeft($: EngineInterface): Promise<number> {
+  const told = await read($, timers)
+  // No such tool, no timers of it. One that would ask or is refused is left alone: the row never opens a dialog.
+  if (!(await $.tool.list()).some(t => t.name === 'CronList')) return told
+  if ((await $.tool.check({ tool: 'CronList', input: {} })).decision !== 'allow') return told
+  const ran = await $.tool.call({ tool: 'CronList' })
+  const jobs = ran.deny !== undefined || ran.isError ? undefined : (ran.result as { jobs?: { durable?: boolean }[] } | undefined)?.jobs
+  if (jobs === undefined) throw new ListFailed('could not list timers')
+  // The Stop event also counts a /loop's next wake-up.
+  return Math.max(told, jobs.filter(j => j.durable !== true).length)
+}
+
 /** Asked of the machine: the desktop app keeps the Stop event, which would list the tasks, from a person's plugin. */
 async function stillRunning($: EngineInterface): Promise<Running> {
   const alive: Shell[] = []
@@ -173,7 +187,7 @@ async function stillRunning($: EngineInterface): Promise<Running> {
   for (const s of await read($, shells)) if ((await run($, ['lsof', '-t', '--', s.path])).code !== 1) alive.push(s)
   await update($, shells, list => list.filter(s => alive.some(a => a.id === s.id)))
   const agents = (await $.agent.list()).filter(a => a.status === 'running' || a.status === 'pending' || a.status === 'waiting')
-  return { tasks: [...alive.map(s => s.what), ...agents.map(a => a.description)], timers: await read($, timers), leftovers: (await owned($)).map(named) }
+  return { tasks: [...alive.map(s => s.what), ...agents.map(a => a.description)], timers: await timersLeft($), leftovers: (await owned($)).map(named) }
 }
 
 /** The sessions running here, as Claude Code notes them; a file whose process is gone is left out. */
