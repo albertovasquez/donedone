@@ -29,6 +29,8 @@ const ask = atom({ plugin: 'donedone', key: 'ask' } as const, null)
 const left = atom({ plugin: 'donedone', key: 'left' } as const, null)
 /** How many things closed sessions left for the person lately. */
 const owed = atom({ plugin: 'donedone', key: 'owed' } as const, 0)
+/** Whether anything was asked here yet. The desktop app starts a session behind its new-session screen, before there is one to close. */
+const isBegun = atom({ plugin: 'donedone', key: 'isBegun' } as const, false)
 const isBlind = atom({ plugin: 'donedone', key: 'isBlind' } as const, false)
 const sessions = atom({ plugin: 'donedone', key: 'sessions' } as const, null)
 const cleaned = atom({ plugin: 'donedone', key: 'cleaned' } as const, null)
@@ -819,6 +821,7 @@ export const register: Register = on => {
       searchHint: 'tick a done item, acceptance criterion or checkbox of the ticket with its proof',
     }).catch(() => undefined)
     const out = await next(e)
+    if ((await $.session.turns()) > 0) await update($, isBegun, () => true, { lasts: 'transcript' })
     if ((await read($, baseline)) === null) {
       const git = gitOf($)
       const home = await locate(git, await $.session.root())
@@ -932,6 +935,7 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    if (!(await read($, isBegun))) await update($, isBegun, () => true, { lasts: 'transcript' })
     if (e.command !== undefined) return next(e)
     const inTime = <T,>(job: Promise<T>) => Promise.race([job.catch(() => null), $.clock.sleep(ANSWER_WITHIN_MS).then(() => null)])
     const isPerson = PERSON.has(e.origin.kind)
@@ -965,6 +969,8 @@ export const register: Register = on => {
     const blind = await read($, isBlind)
     const did = await read($, cleaned)
     const r = row(v, now, await read($, unread), (await read($, baseline))?.isPartial ?? true)
+    // What is open still shows: a command can outlast a /clear.
+    if (!(await read($, isBegun)) && r.kind !== 'open') return next(e)
     const text = r.kind === 'none' && blind ? blindRow(blind) : r.text
     const kit = kitOf($, e)
     const forYou = (await read($, left)) ?? (await read($, ask))

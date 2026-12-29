@@ -107,6 +107,8 @@ declare module 'claude-code' {
       running: Running
       shells: Shell[]
       timers: number
+      /** Whether anything was asked in this session yet; the row waits for it. */
+      isBegun: boolean
       /** What could not be read, so there is no verdict; else none only while a turn works. */
       isBlind: false | 'git' | 'running'
       /** What the panel shows below this session, as of its last press; null until looked up. */

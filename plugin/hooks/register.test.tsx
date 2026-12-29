@@ -8,6 +8,9 @@ import { readTicket } from './ticket'
 const BAND = { plugin: 'donedone', component: 'AbovePrompt', props: { hasSurvey: false, bodyColumns: 100 } } as any
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
+/** How many messages the session under test holds. */
+let asked = 0
+
 /** A repository at /repo with a remote, whose answers the test sets. Real git is in test/ship.test.mjs. */
 function engine(on: any, turns = 0, stored: Record<string, unknown> = {}) {
   const git = { hash: 'h1', dirty: '', isBroken: false, gone: '', log: '', isHeld: true, remote: 'git@x:r.git', owns: [] as string[], listCode: 0, listFails: Infinity, cwds: ['/'], ran: [] as string[], sessions: [] as object[], id: 'me', toasts: [] as string[], kept: {} as Record<string, any>, bash: {} as object, wait: undefined as Promise<void> | undefined, transcript: '', found: '', isCut: false, isStuck: false, issues: null as Record<number, any> | null, isOffline: false, isFailed: false }
@@ -18,7 +21,8 @@ function engine(on: any, turns = 0, stored: Record<string, unknown> = {}) {
   on('session.root', () => ({ value: '/repo' }))
   on('session.info', () => ({ value: { transcriptPath: git.transcript, scratchpadDir: '/private/tmp/s/scratchpad' } }))
   on('session.cwd', () => ({ value: '/repo' }))
-  on('session.turns', () => ({ value: turns }))
+  asked = turns
+  on('session.turns', () => ({ value: asked }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
   on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
@@ -68,7 +72,14 @@ function engine(on: any, turns = 0, stored: Record<string, unknown> = {}) {
   return { git, clock }
 }
 
-const start = ($: any) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+/** A session as the app starts it, before anything is asked. */
+const startUnasked = ($: any) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+/** The same with a message in it since, without which there is no row: a reload of the plugin starts it again. */
+const start = async ($: any) => {
+  await startUnasked($)
+  asked = Math.max(asked, 1)
+  await startUnasked($)
+}
 const done = async ($: any, args = '') => (await $.command.run({ command: 'done', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })).text
 
 test('an edit shows as not committed, on every surface', async ($, on) => {
@@ -1320,4 +1331,45 @@ test('a judgment is read strictly', () => {
   const got = readReview(t, `\`\`\`json\n${JSON.stringify({ isGood: false, weak: Array(9).fill('a\n b'), draft: 'x', questions: [null, ...Array(9).fill({ ask: 'q' })] })}\n\`\`\``)
   expect([got?.weak.length, got?.weak[0], got?.draft, got?.questions.length, got?.questions[0]]).toEqual([3, 'a b', [], 4, { ask: 'q', recommend: '' }])
   expect(reviewPrompt(t, 'x'.repeat(20_000)).length < 8_300).toBe(true)
+})
+
+test('there is no row until the first message, on every surface', async ($, on) => {
+  const { git } = engine(on, 0, { 'left:old': { at: 1_700_000_000_000, name: 'Old', items: ['Test the build'] } })
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text, context: e.context }))
+  await startUnasked($)
+  expect(await done($)).toBe('Safe to close')
+  const rows = async () => {
+    const found: boolean[] = []
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...BAND, surface })
+      found.push(await has(ui, 'Text', /Safe to close/))
+      await ui.unmount()
+    }
+    return found
+  }
+  expect(await rows()).toEqual([false, false, false, false])
+  // Another session's file in the folder is no reason either.
+  git.dirty = '?? b.ts\0'
+  expect(await done($)).toMatch(/^Seems safe/)
+  expect(await shows($, /b\.ts|changed by something else|Seems safe/)).toBe(false)
+  git.dirty = ''
+  await say($, 'hello')
+  await done($)
+  expect(await rows()).toEqual([true, true, true, true])
+})
+
+test('a session resumed with messages in it has its row at once', async ($, on) => {
+  engine(on, 3)
+  await startUnasked($)
+  await done($)
+  expect(await shows($, /earlier work not tracked/)).toBe(true)
+})
+
+test('what is open shows even before a message, as after a /clear', async ($, on) => {
+  const { git } = engine(on)
+  await startUnasked($)
+  git.bash = { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1', backgroundOutputPath: '/tmp/b1' }
+  await $.tool.call({ tool: 'Bash', command: 'node tools/gate.mjs', description: 'the gate' })
+  await done($)
+  expect(await shows($, /^Don't close yet: 1 running$/)).toBe(true)
 })

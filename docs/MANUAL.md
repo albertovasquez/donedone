@@ -34,6 +34,8 @@ claude plugin update donedone@donedone
 
 ## The row
 
+The row comes with your first message. Before that there is no session to close, so nothing is shown.
+
 | It says | It means | What to do |
 | --- | --- | --- |
 | working | Claude is in a turn. | Wait. The answer comes when the turn ends. |
