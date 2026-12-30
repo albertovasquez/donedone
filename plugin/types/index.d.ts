@@ -88,8 +88,10 @@ export type SessionRow = { name: string; isSelf: boolean; ask: string | null; st
 
 /** What a session's closing message left for the person, kept past its closing. */
 export type Owed = { at: number; name: string; items: string[] }
-/** One of those. `ids`: every closed session that says so. */
-export type OwedRow = { ids: string[]; name: string; text: string; at: number; ago: string }
+/** One of those. `ids`: every closed session that says so. `n`: the number `/done #n` clears it by, absent when none could be given. */
+export type OwedRow = { ids: string[]; name: string; text: string; at: number; ago: string; n?: number }
+/** The numbers given out, the same in every session. `last` only grows: a number is never given to a second thing. */
+export type Numbers = { last: number; of: Record<string, number> }
 
 /** A shell line whose commit the row could not find. */
 export type Trace = { at: number; command: string }

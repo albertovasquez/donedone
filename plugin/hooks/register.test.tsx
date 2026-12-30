@@ -502,7 +502,7 @@ test('when the owner list fails, nothing is called safe or clean, and git is not
   expect(await through(clock, done($))).toBe('Could not see what this session left running, so I cannot say.')
   expect(await shows($, /^could not see what is running$/)).toBe(true)
   expect(await through(clock, done($, 'clean'))).toMatch(/^Could not ask what this session owns/)
-  expect(await done($, 'claen')).toBe('Only /done, /done ticket, /done clean, /done all or /done log.')
+  expect(await done($, 'claen')).toBe('Only /done, /done ticket, /done clean, /done all, /done #1 (a number from /done all) or /done log.')
 })
 
 test('an owner list that fails once is asked again', async ($, on) => {
@@ -1046,7 +1046,7 @@ test('what a closing message leaves is kept past the session, counted on a safe 
   expect(await held.find({ type: 'Text', text: /closed sessions/ })).toBe(undefined)
   await held.unmount()
   const all = await done($, 'all')
-  expect(all).toMatch(/Left for you by closed sessions:\n- Listen to one hand \(Sounds, 24 h ago\)\n- Publish the module \(Sounds, 24 h ago\)\n- Read the count \(Older, 3 days ago\)\n\n/)
+  expect(all).toMatch(/Left for you by closed sessions \(\/done #1 clears that one\):\n- #1 Listen to one hand \(Sounds, 24 h ago\)\n- #2 Publish the module \(Sounds, 24 h ago\)\n- #3 Read the count \(Older, 3 days ago\)\n\n/)
   expect(/Nobody wants|Its own row/.test(all)).toBe(false)
   const row = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await row.press({ key: 'open' })
@@ -1063,7 +1063,7 @@ test('what a closing message leaves is kept past the session, counted on a safe 
   expect(git.kept['left:me'].items).toEqual(['Try it on a phone', 'Approve the text'])
   await end('Pushed.')
   git.sessions = []
-  expect(await done($, 'all')).toMatch(/- Approve the text \(Mine/)
+  expect(await done($, 'all')).toMatch(/- #\d+ Approve the text \(Mine/)
   await end('Left for you: nothing.')
   expect(/Approve the text/.test(await done($, 'all'))).toBe(false)
 })
@@ -1377,6 +1377,87 @@ test('a judgment is read strictly', () => {
   const got = readReview(t, `\`\`\`json\n${JSON.stringify({ isGood: false, weak: Array(9).fill('a\n b'), draft: 'x', questions: [null, ...Array(9).fill({ ask: 'q' })] })}\n\`\`\``)
   expect([got?.weak.length, got?.weak[0], got?.draft, got?.questions.length, got?.questions[0]]).toEqual([3, 'a b', [], 4, { ask: 'q', recommend: '' }])
   expect(reviewPrompt(t, 'x'.repeat(20_000)).length < 8_300).toBe(true)
+})
+
+const LEFT_AT = 1_700_000_000_000
+const leftBy = (name: string, items: string[], ago = 1) => ({ at: LEFT_AT - ago * 3_600_000, name, items })
+
+test('/done #1 clears that one of a session that left several, as the Done button does', async ($, on) => {
+  const { git } = engine(on, 0, { 'left:old': leftBy('Sounds', ['Listen to one hand', 'Publish the module']), 'left:again': leftBy('Sounds', ['Publish the module'], 9), 'left:b': leftBy('Shop', ['Read the count'], 2) })
+  await start($)
+  await done($, 'all')
+  expect(await done($, '#2')).toBe('Cleared #2: Publish the module (Sounds)')
+  expect(git.kept['left:old'].items).toEqual(['Listen to one hand'])
+  const all = await done($, 'all')
+  expect(all).toMatch(/- #1 Listen to one hand \(Sounds, 1 h ago\)\n- #3 Read the count \(Shop, 2 h ago\)/)
+  expect(/Publish the module/.test(all)).toBe(false)
+  // The row counts again.
+  expect(await shows($, /^2 left for you by closed sessions$/)).toBe(true)
+  // Several, once each, with one that is not there.
+  expect(await done($, '#3, #1 #3 #9')).toMatch(/^Cleared #3: Read the count \(Shop\)\nCleared #1: Listen to one hand \(Sounds\)\nNothing cleared for #9: /)
+  expect(/Left for you/.test(await done($, 'all'))).toBe(false)
+  expect(await shows($, /closed sessions/)).toBe(false)
+})
+
+test('an unknown number clears nothing, and a number alone or a ticket is no item', async ($, on) => {
+  const { git } = engine(on, 0, { 'left:old': leftBy('Sounds', ['Listen to one hand']) })
+  await start($)
+  // Before any list was shown, no number means anything.
+  expect(await done($, '#1')).toMatch(/^Nothing cleared for #1: /)
+  await done($, 'all')
+  expect(await done($, '#7')).toMatch(/^Nothing cleared for #7: .*\/done all shows the numbers, \/done ticket 7 links a ticket/)
+  for (const said of ['1', '#', '#1x', 'all #1', '#1 clean']) expect(await done($, said)).toMatch(/^Only \/done/)
+  git.issues = { 1: { title: 'A ticket', body: '' } }
+  await done($, 'ticket 1')
+  await done($, 'ticket #1')
+  expect(await done($, 'all')).toMatch(/- #1 Listen to one hand/)
+})
+
+test('a list that changed after it was printed never clears another item', async ($, on) => {
+  const { git } = engine(on, 0, { 'left:a': leftBy('Sounds', ['Listen to one hand'], 3), 'left:b': leftBy('Shop', ['Read the count'], 4) })
+  const me = { sessionId: 'a', entrypoint: 'cli', name: 'Sounds', status: 'idle', statusUpdatedAt: 1 }
+  await start($)
+  expect(await done($, 'all')).toMatch(/- #1 Listen to one hand .*\n- #2 Read the count/)
+  // Two more close and are newer, so every place in the list moves.
+  await $.turn.complete({ reason: 'answer', answer: 'Pushed.' } as any)
+  git.sessions = [{ ...me, sessionId: 'me', name: 'Mine' }]
+  await $.turn.complete({ reason: 'answer', answer: 'Left for you:\n- Try it on a phone\n- Approve the text' } as any)
+  await done($)
+  await done($)
+  git.sessions = []
+  expect(await done($, '#2')).toBe('Cleared #2: Read the count (Shop)')
+  // Cleared already, and its number is not passed on to the new ones.
+  expect(await done($, '#2')).toMatch(/^Nothing cleared for #2/)
+  expect(await done($, 'all')).toMatch(/- #3 Try it on a phone .*\n- #4 Approve the text .*\n- #1 Listen to one hand/)
+  expect(await done($, '#2')).toMatch(/^Nothing cleared for #2/)
+  // Its session is open again: the item is that session's own.
+  git.sessions = [me]
+  expect(await done($, '#1')).toMatch(/^Nothing cleared for #1/)
+  git.sessions = []
+  expect(await done($, '#1')).toBe('Cleared #1: Listen to one hand (Sounds)')
+})
+
+test('the printed list has a Done button for each number still to do, on every surface', async ($, on) => {
+  const { git } = engine(on, 0, { 'left:a': leftBy('#4 Sounds', ['Listen to one hand', 'Publish the module', 'Read the count', 'Test the build', 'Ask the bank']) })
+  on('ui.render', { component: 'CommandOutput' }, (_: any, e: any) => { const { Text } = _.ui.resolve(e); return <Text>{e.props.text}</Text> })
+  // An open session is named after a ticket, and that is no item.
+  git.sessions = [{ sessionId: 'x', entrypoint: 'cli', name: '#5 Fix it', status: 'idle', statusUpdatedAt: 1 }]
+  await start($)
+  const text = await done($, 'all')
+  const printed = (surface: string, args = 'all') => $.ui.mount({ plugin: 'donedone', component: 'CommandOutput', surface, props: { command: 'done', args, text, isErrored: false } } as any)
+  for (const [i, surface] of SURFACES.entries()) {
+    const ui = await printed(surface)
+    expect(await has(ui, 'Text', /#5 Fix it/)).toBe(true)
+    await ui.press({ key: `done-${i + 1}` })
+    expect(git.toasts.at(-1)).toMatch(new RegExp(`^Cleared #${i + 1}: `))
+    expect(await ui.find({ key: `done-${i + 1}` })).toBe(undefined)
+    expect((await ui.find({ key: 'done-5' })) === undefined).toBe(false)
+    await ui.unmount()
+  }
+  const other = await printed('desktop', '')
+  expect(await other.find({ type: 'Button' })).toBe(undefined)
+  await other.unmount()
+  expect(git.kept['left:a'].items).toEqual(['Ask the bank'])
 })
 
 test('there is no row until the first message, on every surface', async ($, on) => {

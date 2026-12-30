@@ -158,6 +158,10 @@ The questions come with a recommended answer each. Claude looks up facts instead
 
 When Claude ends with a line such as "Left for you: approve the wording", that line outlives the session. Once the session is closed, a safe row in another session says "1 left for you by closed sessions", counting the last 2 days. The panel lists the newest 10 of the last 30 days. Press Done to clear one.
 
+`/done all` lists them too, the newest 20, each with a number and a button. `/done #1` clears number 1, and `/done #1 #3` clears both. The reply names what it cleared.
+
+An item keeps its number in every session, and no other item ever gets it. So a number from an old list clears that item or nothing. Tickets are apart: `/done ticket 123` never clears an item, and `/done #123` never links a ticket.
+
 This is not a to-do list. Nothing else goes in.
 
 ## Clean up
@@ -181,7 +185,8 @@ It never forces anything and never deletes a branch. Today it knows only the too
 | `/done ticket sharpen` | Has Claude rework the done list with you. |
 | `/done ticket none` | Stops following the ticket. |
 | `/done clean` | Cleans up what this session left. |
-| `/done all` | The answer for every session on this machine, and what closed ones left for you. |
+| `/done all` | The answer for every session on this machine, and what closed ones left for you, each with a number. |
+| `/done #1` | Clears that item of what closed sessions left. Takes several: `/done #1 #3`. |
 | `/done log` | Every "Safe to close" it gave, with the files behind it and whether it rests on git, on Claude's word or on yours. |
 
 ## What it costs

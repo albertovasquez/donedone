@@ -1,4 +1,4 @@
-import type { Entry, Owed, OwedRow, Running, Safe, SessionRow, Sessions, Touched, Verdict } from '../types'
+import type { Entry, Numbers, Owed, OwedRow, Running, Safe, SessionRow, Sessions, Touched, Verdict } from '../types'
 import { count, prsOf, row, unsureParts } from './ship.ts'
 
 /** What Claude Code notes of a running session in ~/.claude/sessions/<pid>.json. Not a documented file: read it loosely. */
@@ -42,20 +42,32 @@ const ago = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_
 
 export type Seen = { id: string; entry: Entry; verdict: Verdict | null }
 
+/** Two that say the same under one name are one thing. */
+export const keyOf = (o: { name: string; text: string }) => `${o.name}\n${o.text}`
+
 /** What closed sessions left for the person, newest first. Said again by a session of the same name, it is one thing; said by an open one, its own row has it. */
 export function owedOf(all: Array<{ id: string; owed: Owed }>, live: Live[], now: number): OwedRow[] {
   const running = new Set(live.map(l => l.id))
   const flat = all.flatMap(({ id, owed }) => owed.items.map(text => ({ id, name: owed.name, text, at: owed.at })))
-  const key = (o: { name: string; text: string }) => `${o.name}\n${o.text}`
-  const open = new Set(flat.filter(o => running.has(o.id)).map(key))
+  const open = new Set(flat.filter(o => running.has(o.id)).map(keyOf))
   const rows = new Map<string, OwedRow>()
-  for (const o of flat.filter(f => !running.has(f.id) && !open.has(key(f))).sort((a, b) => b.at - a.at)) {
-    const had = rows.get(key(o))
-    if (had === undefined) rows.set(key(o), { ids: [o.id], name: o.name, text: o.text, at: o.at, ago: ago(now - o.at) })
+  for (const o of flat.filter(f => !running.has(f.id) && !open.has(keyOf(f))).sort((a, b) => b.at - a.at)) {
+    const had = rows.get(keyOf(o))
+    if (had === undefined) rows.set(keyOf(o), { ids: [o.id], name: o.name, text: o.text, at: o.at, ago: ago(now - o.at) })
     else had.ids.push(o.id)
   }
   return [...rows.values()]
 }
+
+/** A number for each of them: the one it has, or the next one never used. */
+export function numbersFor(had: Numbers, rows: OwedRow[]): Numbers {
+  let last = had.last
+  return { of: Object.fromEntries(rows.map(o => [keyOf(o), had.of[keyOf(o)] ?? ++last])), last }
+}
+
+/** The numbers of `/done #1 #3`, or null when it says anything else. A ticket is always `/done ticket 123`. */
+export const numbersIn = (said: string): number[] | null =>
+  /^#\d+(?:[\s,]+#\d+)*$/.test(said) ? [...new Set([...said.matchAll(/\d+/g)].map(m => Number(m[0])))] : null
 
 const ENDED = 'Not running, work left'
 const ORDER = ['Safe to close', 'Needs you', 'Work left', 'Not sure', 'Not known', 'Working now', ENDED]
@@ -110,8 +122,30 @@ const line = (title: string, r: SessionRow) => {
   return `${name}${r.state === '' ? '' : (title === 'Safe to close' ? ' · ' : ': ') + r.state}${when}`
 }
 
+const LEFT = 'Left for you by closed sessions'
+const OWED_LISTED = 20
+
+const leftLines = (all: OwedRow[]) => {
+  const some = all.slice(0, OWED_LISTED)
+  const first = some.find(o => o.n !== undefined)
+  return [
+    first === undefined ? `${LEFT}:` : `${LEFT} (/done #${first.n} clears that one):`,
+    ...some.map(o => `- ${o.n === undefined ? '' : `#${o.n} `}${o.text} (${o.name}, ${o.ago} ago)`),
+    ...(all.length > OWED_LISTED ? [`- and ${all.length - OWED_LISTED} older`] : []),
+  ]
+}
+
+/** The numbers a printed list shows. Only that part is read: a session's own name can start with "#123". */
+export function numbersShown(text: string): number[] {
+  const lines = text.split('\n')
+  const from = lines.findIndex(l => l.startsWith(LEFT))
+  if (from < 0) return []
+  const to = lines.indexOf('', from)
+  return lines.slice(from + 1, to < 0 ? undefined : to).flatMap(l => /^- #(\d+) /.exec(l)?.[1] ?? []).map(Number)
+}
+
 export const listAll = (s: Sessions): string =>
-  [headOf(s), ...(s.owed.length > 0 ? ['', 'Left for you by closed sessions:', ...s.owed.slice(0, 20).map(o => `- ${o.text} (${o.name}, ${o.ago} ago)`), ...(s.owed.length > 20 ? [`- and ${s.owed.length - 20} older`] : [])] : []), ...s.groups.flatMap(g => ['', `${g.title}:`, ...g.rows.map(r => `- ${line(g.title, r)}`)]), ...(s.safe > 0 ? ['', footOf(s)] : [])].join('\n')
+  [headOf(s), ...(s.owed.length > 0 ? ['', ...leftLines(s.owed)] : []), ...s.groups.flatMap(g => ['', `${g.title}:`, ...g.rows.map(r => `- ${line(g.title, r)}`)]), ...(s.safe > 0 ? ['', footOf(s)] : [])].join('\n')
 
 /** What /done log shows: every "Safe to close" kept, newest first, those that rest on a word and not on git marked. */
 export function listSafe(all: Safe[]): string {

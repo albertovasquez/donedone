@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Claims, Entry, Owed, Review, Running, Safe, Sessions, Shell, Ticket, Touched, Verdict } from '../types'
-import { entryOf, listAll, listSafe, liveSessions, owedOf, renewed, sessionsOf } from './all'
+import type { Claims, Entry, Numbers, Owed, OwedRow, Review, Running, Safe, Sessions, Shell, Ticket, Touched, Verdict } from '../types'
+import { entryOf, keyOf, listAll, listSafe, liveSessions, numbersFor, numbersIn, numbersShown, owedOf, renewed, sessionsOf } from './all'
 import type { Live, Seen } from './all'
 import { answerFor, askForYou, asksToClose, checkAsk, leftForYou, leftList, noteFor, saysClosed, toName } from './logic'
 import type { Item } from './logic'
@@ -45,6 +45,7 @@ const SESSION = 'session:'
 const CLAIMS = 'claims:'
 const SAFE = 'safe:'
 const OWED = 'left:'
+const NUMBERS = 'numbers'
 /** The row counts what is this fresh, so the number stays one to act on: at about five a day, a week of them read 40. The panel keeps more. */
 const OWED_ROW_DAYS = 2
 const OWED_DAYS = 30
@@ -97,7 +98,7 @@ async function remember($: EngineInterface, more: Touched[]) {
 
 async function forget($: EngineInterface) {
   changes += 1
-  if (await read($, isBlind)) await update($, isBlind, () => false)
+  if (await read($, isBlind)) await update($, isBlind, () => false as const)
   if ((await read($, verdict)) === null) return
   await update($, verdict, () => null)
   // Should this session die now, the others must not read its last answer as its state.
@@ -262,23 +263,51 @@ async function owedNow($: EngineInterface, live: Live[]) {
   return owedOf(all.filter(o => now - o.owed.at < OWED_DAYS * DAY_MS), live, now)
 }
 
+/** The same with the number each is cleared by. Sessions share the numbers, so one is only written over what was read. */
+async function numbered($: EngineInterface, rows: OwedRow[]): Promise<OwedRow[]> {
+  for (let i = 0; i < 5; i += 1) {
+    const { value, version } = await $.store.get(NUMBERS, { isVersioned: true })
+    if (typeof version !== 'number') break
+    const had = (value as Numbers | undefined) ?? { last: 0, of: {} }
+    const now = numbersFor(had, rows)
+    if (now.last === had.last || (await $.store.set(NUMBERS, now, { ifVersion: version })).isSet) return rows.map(o => ({ ...o, n: now.of[keyOf(o)] }))
+  }
+  return rows
+}
+
 async function countOwed($: EngineInterface) {
   const list = await owedNow($, await living($))
   const now = await $.clock.now()
   await update($, owed, () => list.filter(o => now - o.at < OWED_ROW_DAYS * DAY_MS).length)
 }
 
-/** The Done button beside one of them. */
-async function pressDone($: EngineInterface, ids: string[], text: string) {
-  for (const id of ids) {
+/** The Done button beside one of them, and `/done #1`. */
+async function pressDone($: EngineInterface, rows: Array<Pick<OwedRow, 'ids' | 'text'>>) {
+  for (const { ids, text } of rows) for (const id of ids) {
     const one = (await $.store.get(OWED + id)) as Owed | undefined
     if (one === undefined) continue
     const items = one.items.filter(i => i !== text)
     if (items.length > 0) await $.store.set(OWED + id, { ...one, items })
     else await $.store.delete(OWED + id)
   }
+  const isGone = (o: OwedRow) => rows.some(r => r.text === o.text && r.ids.some(id => o.ids.includes(id)))
+  await update($, sessions, s => (s === null || s === 'failed' ? s : { ...s, owed: s.owed.filter(o => !isGone(o)) }))
   await countOwed($).catch(() => undefined)
-  await look($)
+  // Asks git about every session, which can take a while: what was cleared does not wait for it.
+  void look($).catch(() => undefined)
+}
+
+/** Clears by number what is on the list now, and says what that was. A number is one thing's for good, so an old list cannot clear another. */
+async function clearOwed($: EngineInterface, asked: number[]): Promise<string> {
+  const of = ((await $.store.get(NUMBERS)) as Numbers | undefined)?.of ?? {}
+  const rows = await owedNow($, await living($))
+  const found = asked.map(n => ({ n, row: rows.find(o => of[keyOf(o)] === n) }))
+  const those = found.flatMap(f => f.row ?? [])
+  if (those.length > 0) await pressDone($, those)
+  return [
+    ...found.flatMap(({ n, row: o }) => (o === undefined ? [] : [`Cleared #${n}: ${o.text} (${o.name})`])),
+    ...found.flatMap(({ n, row: o }) => (o === undefined ? [`Nothing cleared for #${n}: closed sessions left nothing with that number, or it is gone already. /done all shows the numbers, /done ticket ${n} links a ticket.`] : [])),
+  ].join('\n')
 }
 
 /** Notes what an edit here left in the file, at once: another session may look before this turn ends. */
@@ -341,7 +370,8 @@ async function gather($: EngineInterface): Promise<Sessions> {
     const one = (await $.store.get(key)) as Owed | undefined
     if (one !== undefined && !running.has(key.slice(OWED.length)) && now - one.at > OWED_DAYS * DAY_MS) await $.store.delete(key)
   }
-  return sessionsOf(live, seen, await $.session.id(), now, await owedNow($, live))
+  const left = await owedNow($, live)
+  return sessionsOf(live, seen, await $.session.id(), now, await numbered($, left).catch(() => left))
 }
 
 async function refresh($: EngineInterface, isForced = false) {
@@ -364,7 +394,7 @@ async function refresh($: EngineInterface, isForced = false) {
     if (changes === before) {
       const isSeen = (t: Touched) => [...undone].some(u => u.root === t.root && u.rel === t.rel && u.at === t.at)
       if ([...undone].some(u => !u.isUndone)) await update($, touched, list => list.map(t => (isSeen(t) ? { ...t, isUndone: true } : t)), { lasts: 'transcript' })
-      await update($, isBlind, () => false)
+      await update($, isBlind, () => false as const)
       await update($, verdict, () => v)
       await publish($, v, before).catch(() => undefined)
     }
@@ -826,7 +856,7 @@ function kitOf($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'done', description: 'Is this session done? Lists what is not committed, pushed, shipped or finished. /done clean stops and removes what this session left. /done ticket shows the ticket it works on, links one (/done ticket 123) or has Claude write one (/done ticket new). /done all lists every open session and what closed ones left for you. /done log lists each "Safe to close" it gave.', argumentHint: '[ticket [number | sharpen | new | none] | clean | all | log]' })
+    await $.command.register({ name: 'done', description: 'Is this session done? Lists what is not committed, pushed, shipped or finished. /done clean stops and removes what this session left. /done ticket shows the ticket it works on, links one (/done ticket 123) or has Claude write one (/done ticket new). /done all lists every open session and what closed ones left for you, each with a number; /done #1 clears that one. /done log lists each "Safe to close" it gave.', argumentHint: '[ticket [number | sharpen | new | none] | clean | all | #number ... | log]' })
     // Listed by its name alone until Claude loads it. No tool, no ticking; the row does not need it.
     await $.tool.register({
       name: 'tick',
@@ -945,13 +975,19 @@ export const register: Register = on => {
       const did = await clean($).catch(() => 'Could not ask what this session owns, so nothing more was touched.')
       return { text: `${did}\n\n${(await answer($, true)) ?? 'Could not check the rest.'}` }
     }
-    if (word === 'all') return { text: await gather($).then(listAll).catch(() => 'Could not list the sessions on this machine.') }
+    if (word === 'all') {
+      const found = await gather($).catch(() => 'failed' as const)
+      await update($, sessions, () => found)
+      return { text: found === 'failed' ? 'Could not list the sessions on this machine.' : listAll(found) }
+    }
+    const asked = numbersIn(word)
+    if (asked !== null) return { text: await clearOwed($, asked).catch(() => 'Could not clear that. /done all shows what is still there.') }
     if (word === 'log') {
       const keys = (await $.store.keys()).filter(k => k.startsWith(SAFE))
       return { text: listSafe((await Promise.all(keys.map(async k => ((await $.store.get(k)) ?? []) as Safe[]))).flat()) }
     }
     if (/^ticket\b/.test(word)) return ticketCommand($, word.slice('ticket'.length).trim())
-    if (word !== '') return { text: 'Only /done, /done ticket, /done clean, /done all or /done log.' }
+    if (word !== '') return { text: 'Only /done, /done ticket, /done clean, /done all, /done #1 (a number from /done all) or /done log.' }
     const [found] = await Promise.all([answer($), refreshTickets($, true).catch(() => undefined)])
     const about = ticketDetail(await read($, tickets))
     return { text: `${found ?? `${blindTitle(await read($, isBlind))}, so I cannot say.`}${about === '' ? '' : `\n\n${about}`}` }
@@ -1021,6 +1057,23 @@ export const register: Register = on => {
     return panelView(kitOf($, e), {
       row: row(v, now, missed, isPartial), verdict: v, running: now, unread: missed, traces: await read($, traces), isPartial, isChecked: start?.isChecked ?? false,
       isBlind: await read($, isBlind), forYou: (await read($, left)) ?? (await read($, ask)), cleaned: await read($, cleaned), sessions: await read($, sessions), tickets: (await read($, tickets)) ?? [], repo: await read($, repo), review: await read($, review),
-    }, { ticket: () => pressTicket($), sharpen: () => pressSharpen($), create: () => pressCreate($), finish: () => pressFinish($), clean: () => pressClean($), again: () => look($), look: () => pressLook($), checked: () => pressChecked($, v?.others ?? [], v?.dropped ?? [], v?.lost ?? [], missed), did: (ids, text) => pressDone($, ids, text) })
+    }, { ticket: () => pressTicket($), sharpen: () => pressSharpen($), create: () => pressCreate($), finish: () => pressFinish($), clean: () => pressClean($), again: () => look($), look: () => pressLook($), checked: () => pressChecked($, v?.others ?? [], v?.dropped ?? [], v?.lost ?? [], missed), did: (ids, text) => pressDone($, [{ ids, text }]) })
+  })
+
+  // Under the list /done all printed: a button for each number on it that is still to do.
+  on('ui.render', { component: 'CommandOutput', props: { command: 'done' } }, async ($, e, next) => {
+    const now = await read($, sessions)
+    const owing = new Set(now === null || now === 'failed' ? [] : now.owed.map(o => o.n))
+    const shown = e.props.args.trim() === 'all' ? numbersShown(e.props.text).filter(n => owing.has(n)) : []
+    if (shown.length === 0) return next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column" gap="sm">
+        {await next(e)}
+        <Box flexDirection="row" flexWrap="wrap" gap="sm">
+          {shown.map(n => <Button key={`done-${n}`} label={`Done #${n}`} onPress={async () => $.ui.toast(await clearOwed($, [n]).catch(() => `Could not clear #${n}.`))} />)}
+        </Box>
+      </Box>
+    )
   })
 }
